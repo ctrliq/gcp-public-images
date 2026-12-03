@@ -1022,3 +1022,46 @@ MOCK
     ! grep -q '^podman' "$INVOCATION_LOG" || return 1
     grep -qx 'PUBLISH_REASON=image-already-exists' "$LOG_DIR/results/rocky_linux_8.result"
 }
+
+@test "retain failed artifacts exhausts retries without deleting release objects" {
+    _mock_daisy_pass
+    cat > "$MOCK_BIN/gcloud" <<'MOCK'
+#!/bin/bash
+echo "gcloud $*" >> "$INVOCATION_LOG"
+[[ "$*" != *'storage rm'* ]] || exit 2
+exit 0
+MOCK
+    run bash "$SCRIPT" --versions 8 --skip-publish --retries 1 --retain-failed-artifacts
+    [ "$status" -ne 0 ]
+    [ "$(grep -c 'rocky_linux_8.wf.json' "$INVOCATION_LOG")" -eq 2 ]
+    ! grep -q 'storage rm' "$INVOCATION_LOG" || return 1
+    grep -qx 'BUILD_REASON=no-installation-complete' "$LOG_DIR/results/rocky_linux_8.result"
+    grep -qx 'BUILD_ATTEMPTS=2' "$LOG_DIR/results/rocky_linux_8.result"
+}
+
+@test "retain failed artifacts permits a successful retry with create-only access" {
+    _mock_daisy_pass
+    _mock_podman_pass
+    cp "$MOCK_BIN/gcloud" "$MOCK_BIN/gcloud-normal"
+    cat > "$MOCK_BIN/gcloud" <<'MOCK'
+#!/bin/bash
+if [[ "$*" == *'storage rm'* ]]; then
+    echo "FORBIDDEN storage rm" >> "$INVOCATION_LOG"
+    exit 2
+fi
+if [[ "$*" == *'serial-port1.log'* ]]; then
+    count_file="$BATS_TMPDIR/serial-count"
+    count=$(cat "$count_file" 2>/dev/null || echo 0)
+    echo $((count + 1)) > "$count_file"
+    [[ "$count" -eq 0 ]] && exit 0
+fi
+exec "$(dirname "$0")/gcloud-normal" "$@"
+MOCK
+    run bash "$SCRIPT" --versions 8 --skip-publish --retries 1 --retain-failed-artifacts
+    [ "$status" -eq 0 ]
+    [ "$(grep -c 'rocky_linux_8.wf.json' "$INVOCATION_LOG")" -eq 2 ]
+    ! grep -q 'storage rm' "$INVOCATION_LOG" || return 1
+    grep -qx 'BUILD_STATUS=PASS' "$LOG_DIR/results/rocky_linux_8.result"
+    grep -qx 'BUILD_ATTEMPTS=2' "$LOG_DIR/results/rocky_linux_8.result"
+    grep -qx 'PUBLISH_STATUS=SKIPPED' "$LOG_DIR/results/rocky_linux_8.result"
+}

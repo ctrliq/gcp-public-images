@@ -9,7 +9,7 @@
 # manual workflow) so relative paths in wf.json files resolve correctly.
 #
 # Usage:
-#   ./automation/build_all.sh [--dry-run] [--versions 8,9,10] [--retries N] [--source-version VERSION] [--source-results DIR] [--skip-publish] [--environment test|prod]
+#   ./automation/build_all.sh [--dry-run] [--versions 8,9,10] [--retries N] [--source-version VERSION] [--source-results DIR] [--skip-publish] [--retain-failed-artifacts] [--environment test|prod]
 #
 # See automation/README.md for ADC/WIF mounts, host gcloud configuration,
 # result schema, verification guarantees, and cancellation/cleanup limits.
@@ -26,6 +26,7 @@ VERSIONS=(8 9 10)
 WORKFLOWS=() # if non-empty, only these workflow names are run
 DRY_RUN=false
 MAX_RETRIES=1
+RETAIN_FAILED_ARTIFACTS=false # create-only release access; administrator cleans failed outputs
 IF_IMAGE_EXISTS=fail  # fail | skip | delete
 SOURCE_VERSION=""     # if set, skip build and publish this version directly
 SOURCE_RESULTS_DIR="" # if set, read per-workflow BUILD_VERSION from .result files
@@ -39,7 +40,7 @@ error() {
 	exit 1
 }
 usage() {
-	echo "Usage: $0 [--dry-run] [--versions 8,9,10] [--workflows name1,name2] [--retries N] [--if-image-exists fail|skip|delete] [--source-version vDIGITS | --source-results DIR] [--skip-publish] [--environment test|prod] [--yes]"
+	echo "Usage: $0 [--dry-run] [--versions 8,9,10] [--workflows name1,name2] [--retries N] [--if-image-exists fail|skip|delete] [--source-version vDIGITS | --source-results DIR] [--skip-publish] [--retain-failed-artifacts] [--environment test|prod] [--yes]"
 }
 
 
@@ -75,6 +76,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--yes)
 		YES=true
+		shift
+		;;
+	--retain-failed-artifacts)
+		RETAIN_FAILED_ARTIFACTS=true
 		shift
 		;;
 	--dry-run)
@@ -510,25 +515,31 @@ run_pipeline() {
 				break # Proceed to publish.
 			fi
 
-			# Installation did not complete — delete the failed tarball and retry.
+			# Installation did not complete — clean up or retain the failed tarball, then retry.
 			echo "[$name] Attempt $attempt: 'Installation complete' not found in serial log ($gcs_serial)."
 
 			image_name=$(grep -oP 'Creating image "\K[^"]+' "$daisy_log" | tail -1 || true)
 
 			if [[ -n "$image_name" ]]; then
 				local tarball="gs://gce-ciq-images-prod-artifacts/${image_name}.tar.gz"
-				echo "[$name] Deleting failed tarball: $tarball"
-				if gcloud storage rm "$tarball" --project=gce-ciq-images >"$LOG_DIR/$name.tarball-delete.log" 2>&1; then
-					local deletion_check="$LOG_DIR/$name.tarball-delete-check.log"
-					if gcloud storage ls "$tarball" >"$deletion_check" 2>&1 ||
-						! grep -Fq 'matched no objects' "$deletion_check"; then
-						_write_result "$name" "BUILD_STATUS=FAIL" "BUILD_ATTEMPTS=$attempt" "BUILD_REASON=tarball-delete-verification-failed"
+				if $RETAIN_FAILED_ARTIFACTS; then
+					# Release objects use timestamped names. Do not require delete access
+					# to retry: retain failed outputs for administrator cleanup instead.
+					echo "[$name] Retaining failed tarball: $tarball"
+				else
+					echo "[$name] Deleting failed tarball: $tarball"
+					if gcloud storage rm "$tarball" --project=gce-ciq-images >"$LOG_DIR/$name.tarball-delete.log" 2>&1; then
+						local deletion_check="$LOG_DIR/$name.tarball-delete-check.log"
+						if gcloud storage ls "$tarball" >"$deletion_check" 2>&1 ||
+							! grep -Fq 'matched no objects' "$deletion_check"; then
+							_write_result "$name" "BUILD_STATUS=FAIL" "BUILD_ATTEMPTS=$attempt" "BUILD_REASON=tarball-delete-verification-failed"
+							return
+						fi
+						echo "[$name] Tarball deletion verified."
+					else
+						_write_result "$name" "BUILD_STATUS=FAIL" "BUILD_ATTEMPTS=$attempt" "BUILD_REASON=tarball-delete-failed"
 						return
 					fi
-					echo "[$name] Tarball deletion verified."
-				else
-					_write_result "$name" "BUILD_STATUS=FAIL" "BUILD_ATTEMPTS=$attempt" "BUILD_REASON=tarball-delete-failed"
-					return
 				fi
 			else
 				echo "[$name] WARN: could not determine tarball path from $daisy_log — nothing deleted."

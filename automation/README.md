@@ -139,6 +139,15 @@ and network errors fail closed. Delete failures are fatal, and successful delete
 require absence readback before continuing. A serial-log fetch failure is an
 infrastructure failure: it never deletes a tarball or rebuilds the workflow.
 
+For build identities with create-only release bucket access, pass
+`--retain-failed-artifacts`. A failed installation then retains its timestamped
+tarball and retries without a release-object delete or absence check. Retry
+limits and installation verification are unchanged: exhausting retries still
+fails the build. The default continues to delete failed tarballs and verify
+absence before retrying. Retained failed tarballs require administrator cleanup;
+only successful workflow results should be promoted. The Jenkins image-build
+pipeline enables this option to use `roles/storage.objectCreator`.
+
 ## Cancellation and cleanup limits
 
 INT and TERM stop further launches, terminate each tracked worker process group,
