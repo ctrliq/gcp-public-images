@@ -1,0 +1,38 @@
+[ciq-sigcloud-next-nonfree]
+name=CIQ SIG/Cloud Next Nonfree for Rocky Linux $releasever
+baseurl=$scnbaseurl1$scncontentdir$scnproduct/ciq-scn-$releasever-nonfree.$arch
+        $scnbaseurl2$scncontentdir$scnproduct/ciq-scn-$releasever-nonfree.$arch
+priority=-1
+repo_gpgcheck=0
+sslverify=1
+gpgcheck=1
+enabled=1
+module_hotfixes=1
+metadata_expire=21600
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ciq-sigcloud-next-nonfree-$releasever-signing-key
+
+[ciq-sigcloud-next-nonfree-debuginfo]
+name=CIQ SIG/Cloud Next Nonfree for Rocky Linux $releasever - Debug
+baseurl=$scnbaseurl1$scncontentdir$scnproduct/ciq-scn-$releasever-nonfree.$arch-debug
+        $scnbaseurl2$scncontentdir$scnproduct/ciq-scn-$releasever-nonfree.$arch-debug
+priority=-1
+repo_gpgcheck=0
+sslverify=1
+gpgcheck=1
+enabled=0
+module_hotfixes=1
+metadata_expire=21600
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ciq-sigcloud-next-nonfree-$releasever-signing-key
+
+[ciq-sigcloud-next-nonfree-source]
+name=CIQ SIG/Cloud Next Nonfree for Rocky Linux $releasever - Source
+baseurl=$scnbaseurl1$scncontentdir$scnproduct/ciq-scn-$releasever-nonfree.source
+        $scnbaseurl2$scncontentdir$scnproduct/ciq-scn-$releasever-nonfree.source
+priority=-1
+repo_gpgcheck=0
+sslverify=1
+gpgcheck=1
+enabled=0
+module_hotfixes=1
+metadata_expire=21600
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ciq-sigcloud-next-nonfree-$releasever-signing-key
