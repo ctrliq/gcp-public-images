@@ -7,11 +7,50 @@
 
 import filecmp
 import pathlib
+import sys
 
 import pytest
 
 DAISY_DIR = pathlib.Path(__file__).resolve().parents[2]
 ROCKY_VERSIONS = ('8', '9', '10')
+
+sys.path.insert(0, str(DAISY_DIR))
+import build_installer  # noqa: E402
+
+
+def test_wait_for_disk_link_retries_until_udev_creates_link(monkeypatch):
+  calls = []
+
+  def fake_readlink(path):
+    calls.append(path)
+    if len(calls) < 3:
+      raise FileNotFoundError(2, 'No such file or directory', path)
+    return '/dev/nvme0n2p1'
+
+  monkeypatch.setattr(build_installer.os, 'readlink', fake_readlink)
+  monkeypatch.setattr(build_installer.time, 'sleep', lambda secs: None)
+
+  assert build_installer.WaitForDiskLink(
+      '/dev/disk/by-id/google-disk-installer-part1') == '/dev/nvme0n2p1'
+  assert len(calls) == 3
+
+
+def test_wait_for_disk_link_raises_after_exhausting_attempts(monkeypatch):
+  def fake_readlink(path):
+    raise FileNotFoundError(2, 'No such file or directory', path)
+
+  monkeypatch.setattr(build_installer.os, 'readlink', fake_readlink)
+  monkeypatch.setattr(build_installer.time, 'sleep', lambda secs: None)
+
+  with pytest.raises(FileNotFoundError):
+    build_installer.WaitForDiskLink(
+        '/dev/disk/by-id/google-disk-installer-part1', attempts=3)
+
+
+def test_build_installer_resolves_disks_via_wait_for_disk_link():
+  src = (DAISY_DIR / 'build_installer.py').read_text()
+  assert 'WaitForDiskLink(' in src
+  assert "os.readlink('/dev/disk/by-id/google-disk-installer" not in src
 
 
 @pytest.mark.parametrize('name',

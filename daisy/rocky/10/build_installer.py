@@ -26,8 +26,27 @@ import difflib
 import logging
 import os
 import re
+import time
 
 import utils
+
+
+def WaitForDiskLink(link, attempts=30, sleep_secs=1.0):
+  """Return the target of a /dev/disk/by-id symlink, waiting out udev races.
+
+  udevd creates the by-id links (whole disk and -partN) asynchronously after
+  parted/sync, so a bare os.readlink() right after partitioning races with
+  udev and fails intermittently with FileNotFoundError.
+  """
+  for attempt in range(1, attempts + 1):
+    try:
+      return os.readlink(link)
+    except OSError as e:
+      if attempt == attempts:
+        raise
+      logging.info('Waiting for %s (attempt %d/%d): %s' % (
+          link, attempt, attempts, e))
+      time.sleep(sleep_secs)
 
 
 def main():
@@ -61,7 +80,7 @@ def main():
   logging.info('Writing installer disk.')
 
   installer_disk = ('/dev/' + os.path.basename(
-      os.readlink('/dev/disk/by-id/google-disk-installer')))
+      WaitForDiskLink('/dev/disk/by-id/google-disk-installer')))
 
   utils.Execute(['parted', installer_disk, 'mklabel', 'gpt'])
   utils.Execute(['sync'])
@@ -77,9 +96,9 @@ def main():
   utils.Execute(['sync'])
 
   installer_disk1 = ('/dev/' + os.path.basename(
-      os.readlink('/dev/disk/by-id/google-disk-installer-part1')))
+      WaitForDiskLink('/dev/disk/by-id/google-disk-installer-part1')))
   installer_disk2 = ('/dev/' + os.path.basename(
-      os.readlink('/dev/disk/by-id/google-disk-installer-part2')))
+      WaitForDiskLink('/dev/disk/by-id/google-disk-installer-part2')))
 
   utils.Execute(['mkfs.vfat', '-F', '32', installer_disk1])
   utils.Execute(['sync'])
